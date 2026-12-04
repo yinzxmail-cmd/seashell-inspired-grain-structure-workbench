@@ -101,3 +101,9 @@ With both switches off, adjacent grains retain open seams. **Connect grain bound
 enables overlap at shared edges. **Merge matching grains** independently aligns
 and joins compatible same-angle roads into uninterrupted extrusion moves. The
 print preview and exports use both switch settings.
+
+In **Line Programming**, adjacent grains assigned to the same line automatically
+share the road layout where their edges meet. Different lines keep open seams,
+even when they use the same orientation. In double-strand mode, the selected
+weave family determines each grain's line. The two manual boundary switches
+apply in Point and Face Programming.

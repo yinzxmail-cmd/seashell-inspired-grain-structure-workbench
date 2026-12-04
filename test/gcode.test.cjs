@@ -180,3 +180,25 @@ test("open boundaries preserve full-width roads and separate adjacent grains", a
   const connected = [...planGcodeLayer([a,b], 0.6, true)];
   assert.ok(connected[0].tracks.some(first => connected[1].tracks.some(second => beadOverlap(first,second))));
 });
+
+test("line programming joins only the adjacent grains assigned to the same line", async () => {
+  const { planGcodeLayer } = await import("../src/gcode.mjs");
+  const make = (cell, lineKey) => ({ ...cell, lineKey, angle: 0 });
+  const first = [make(a, "0:1"), make(b, "0:1")];
+  const next = first.map(cell => ({
+    ...cell, lineKey: "0:2", points: cell.points.map(([x, y]) => [x, y + 3]),
+  }));
+  const plan = [...planGcodeLayer([...first, ...next], 0.6, true, undefined, true)];
+  assert.equal(plan.length, 2);
+  for (const [index, entry] of plan.entries()) {
+    assert.equal(entry.cells.length, 2);
+    assert.ok(entry.joinedStrokes > 0);
+    for (const track of entry.tracks) {
+      assert.ok([...track.startFace, ...track.endFace].every(([,y]) =>
+        index ? y >= 3.03 - 1e-8 : y <= 2.97 + 1e-8));
+    }
+  }
+  const split = [...planGcodeLayer([first[0], make(b, "1:1")], 0.6, false, undefined, false)];
+  assert.equal(split.length, 2);
+  assert.equal(split.reduce((sum, entry) => sum + entry.joinedStrokes, 0), 0);
+});

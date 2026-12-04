@@ -240,6 +240,11 @@ test("line directions support independent cycles, custom lines, and alternating 
   const original = await snapshot(page);
   await nextDraw(page, () => direction.selectOption("0"));
   assert.notEqual(await snapshot(page), original);
+  assert.equal(await page.locator("#connectBoundaries").isDisabled(), true);
+  assert.equal(await page.locator("#mergeGrains").isDisabled(), true);
+  assert.match(await page.locator("#mergeNote").textContent(), /Open seams between lines/);
+  const linedCode = await downloadGcode(page);
+  assert.ok(/^; REGION grains=(?:[2-9]|[1-9]\d+) angle=/m.test(linedCode));
   await first.getByLabel("Line layout").selectOption("repeat");
   await first.getByLabel("Lines per cycle").selectOption("2");
   await first.getByLabel("Cycle 1").selectOption("30");

@@ -239,6 +239,8 @@ export function* planGcodeLayer(cells, width, merge = false, centerSpacing, conn
       const neighbors=shared.get(wall.key);
       if(neighbors?.size!==2) continue;
       const other=[...neighbors].find(i=>i!==layout.index);
+      const {lineKey}=layout.cell;
+      if(lineKey!==cells[other].lineKey) continue;
       const matching=orientation(layout.cell.angle)===orientation(cells[other].angle);
       if(join&&matching){
         wall.neighbor=other;
@@ -252,9 +254,10 @@ export function* planGcodeLayer(cells, width, merge = false, centerSpacing, conn
   }
   function individual(layout) {
     const {cell,rows,sides}=layout;
-    if(connectBoundaries) prepare(layout,false);
+    const overlap=cell.lineKey!==undefined||connectBoundaries;
+    if(overlap) prepare(layout,false);
     const height=width/2;
-    const tracks=rows.map((row,i)=>connectBoundaries
+    const tracks=rows.map((row,i)=>overlap
       ?orientedTrack(layout,row,roadOffset(sides,row,i,rows.length,width),width)
       :road(layout.frame,row.start,row.end,row.offset,width,cell.angle,cell.color,
         (row.end-row.start)*beadArea(width,height)));
@@ -264,7 +267,7 @@ export function* planGcodeLayer(cells, width, merge = false, centerSpacing, conn
   for (let index=0;index<cells.length;index++) {
     if(visited.has(index)) continue;
     const layout=getLayout(index);
-    if(!merge){
+    if(!merge&&layout.cell.lineKey===undefined){
       const entry=individual(layout);
       pending.delete(index);
       yield entry;

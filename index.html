@@ -544,6 +544,7 @@ function build(){
         const angle=point&&customEditing()?angleOverrides.get(c.id)??baseAngle:baseAngle;
         const grain={...c,style,group:group+1,cycle:1,slot:slots[c.slot],baseAngle,angle,
           color:cellColors[program].get(c.id),layer:layer+1,letter,sequence:sequenceIndex+1,keys,family};
+        if(line) grain.lineKey=family+":"+keys[family];
         keys.forEach((key,i)=>{
           if(!axes[i].has(key)) axes[i].set(key,[]);
           axes[i].get(key).push(grain);
@@ -655,6 +656,7 @@ function chooseUnitPosition(slot){
 function render(){
   if(model?.program!==program) return;
   const current=+$("layer").value||0;
+  for(const id of ["connectBoundaries","mergeGrains"]) $(id).disabled=program==="line";
   const {grids,layers,layouts}=model;
   const cell=getSelectedCell(current);
   selectedCellId=cell?.id??null;
@@ -758,7 +760,10 @@ function renderThree(layer,cell){
     const plan=getPrintPlan();
     const {tracks,gaps,matchingEdges,joinedStrokes}=plan.layers[layer];
     $("gapLegend").hidden=!gaps.length;
-    if(model.merge){
+    if(model.program==="line"){
+      $("mergeNote").textContent="Open seams between lines · "+joinedStrokes+" continuous within-line strokes";
+      $("mergeNote").hidden=false;
+    }else if(model.merge){
       $("mergeNote").textContent=joinedStrokes
         ?joinedStrokes+" continuous strokes · "+matchingEdges+" matching edges"
         :matchingEdges
