@@ -69,3 +69,24 @@ When editing the 3D or export modules, rebuild `grain-3d.bundle.js` before publi
 - Structural inspiration from [Yu et al., Nature Communications (2024)](https://doi.org/10.1038/s41467-024-53850-w).
 - Interface inspiration from [Pretty Lattice](https://github.com/songfeitong/pretty-lattice).
 - 3D rendering uses Three.js. ZIP packaging for 3MF uses fflate. See the [Three.js license](THREE-LICENSE.txt) and [fflate license](FFLATE-LICENSE.txt).
+
+### Print spacing, fill, and two-material geometry
+
+In **Geometry**, set **Rod center spacing** to change the pitch of the deposited roads.
+The allowed range starts at the strand width and ends at twice the cell edge (or the
+strand width when it is larger). Leave the input blank to use the original automatic
+spacing. The overall fill is the union volume of the modeled bead solids divided by
+the rectangular sample volume, so overlapping strands count once. Volume analysis
+runs in the background for layouts with up to 12,000 print roads.
+
+**Structure examples** loads one of eight editable rod layouts. Each example includes
+a short description of its design intent. The examples are geometric abstractions.
+
+Enable **Fill voids with material B** to subtract the rod solid from the sample
+envelope over a selected range of layers. Leave the last layer blank to fill
+through the entire stack. Choose a preview color, inspect either phase or both,
+and export separate, aligned millimeter STL meshes. Load the two files together
+as parts of a single object to retain their shared origin in the slicer.
+The connected-component count helps identify disconnected material. Separate
+components can occur in either phase, depending on the layout and layer range.
+The existing G-code export still describes the printed rods.

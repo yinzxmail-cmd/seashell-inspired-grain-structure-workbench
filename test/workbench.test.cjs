@@ -928,9 +928,11 @@ test("a narrow viewport keeps exports readable and accepts the advertised touch 
   });
   assert.notEqual(await snapshot(page), pinched);
   await page.getByRole("button", { name: "Show", exact: true }).tap();
-  const stage = await page.locator(".stage").boundingBox();
-  const sidebar = await page.locator("#controls").boundingBox();
-  assert.ok(sidebar.y >= stage.y + stage.height);
+  await page.waitForFunction(() => {
+    const panel = document.querySelector("#controls");
+    return panel.dataset.collapsed === "false" &&
+      panel.getBoundingClientRect().top >= document.querySelector(".stage").getBoundingClientRect().bottom;
+  }, null, { timeout: 3000 });
   for (const tab of await page.getByRole("tab").all()) {
     assert.ok(await tab.evaluate(element => element.scrollWidth <= element.clientWidth));
   }
@@ -997,4 +999,43 @@ test("the print preview changes with strand diameter and shows uncovered areas w
   await nextDraw(page, () => page.locator("#renderStyle").selectOption("solid"));
   assert.equal(await input.isVisible(), false);
   assert.notEqual(await snapshot(page), defaultPrint);
+});
+
+test("rod pitch, bioinspired presets and complementary material STL share the live workbench", async t => {
+  const page = await openWorkbench(t);
+  await page.goto(url);
+  await page.locator("#tab-geometry").click();
+  const fill = page.locator("#fillRate");
+  await page.waitForFunction(() => document.querySelector("#fillRate").textContent.startsWith("Overall fill"));
+  const initial = await fill.textContent();
+  const pitch = page.locator("#rodSpacing");
+  await pitch.fill("0.4");
+  await page.waitForFunction(() => document.querySelector("#fillRate").textContent.includes("unavailable"));
+  await pitch.fill("1.2");
+  await page.waitForFunction(old => {
+    const value = document.querySelector("#fillRate").textContent;
+    return value.startsWith("Overall fill") && value !== old;
+  }, initial);
+  const percent = text => Number(text.match(/([\d.]+)%/)[1]);
+  assert.ok(percent(await fill.textContent()) < percent(initial));
+  await page.locator("#enablePhase").check();
+  await page.locator("#phaseLast").fill("1");
+  const status = page.locator("#phaseStatus");
+  await page.waitForFunction(() => /Remaining void (?!0\.0%)[\d.]+%/.test(document.querySelector("#phaseStatus").textContent));
+  assert.match(await status.textContent(), /Connected components A \/ B/);
+  await page.locator("#phaseLast").fill("");
+  await page.waitForFunction(() => document.querySelector("#phaseStatus").textContent.includes("Remaining void 0.0%"));
+  assert.ok(Math.abs(percent(await fill.textContent()) + percent(await status.textContent()) - 100) < 0.11);
+  for (const phase of ["A", "B"]) {
+    const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#exportPhase" + phase).click()]);
+    assert.equal(file.suggestedFilename(), "material-" + phase.toLowerCase() + ".stl");
+    const bytes = await fs.readFile(await file.path());
+    assert.ok(bytes.readUInt32LE(80) > 0);
+    assert.equal(bytes.length, 84 + 50 * bytes.readUInt32LE(80));
+  }
+  assert.equal(await page.locator("#structureExample option").count(), 8);
+  await page.locator("#loadExample").click();
+  await page.locator("#discardSwitch").click();
+  assert.equal(await page.locator("#totalLayers").inputValue(), "8");
+  assert.match(await page.locator("#examplePurpose").textContent(), /cracks/);
 });

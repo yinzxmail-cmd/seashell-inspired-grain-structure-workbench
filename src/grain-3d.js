@@ -12,7 +12,9 @@ import { pickCell } from "./cell-picking.mjs";
 import { addPrintLayers, printShadowMaterial } from "./print-mesh.mjs";
 export { planDeposits as planPrint } from "./gcode.mjs";
 export { stackOffset, lineIndex, weaveFamily, lineDirections } from "./programming.mjs";
-export { exportSTL, export3MF } from "./model-export.mjs";
+export { createPhaseWorker } from "./phase-client.mjs";
+export { structureExamples } from "./structure-examples.mjs";
+export { exportSTL, export3MF, exportPhaseSTL } from "./model-export.mjs";
 export { exportGcode } from "./gcode.mjs";
 
 const THICKNESS = 0.49;
@@ -91,6 +93,7 @@ function disposeModel(group) {
   group.traverse(object => {
     if (object.isInstancedMesh) object.dispose();
     object.geometry?.dispose();
+    if (object.userData.ownsMaterial) object.material.dispose();
   });
   group.clear();
 }
@@ -358,7 +361,26 @@ export function createPreview(host, palette, onStatus, onCellPicked) {
     // Normalizing to a unit bounding sphere preserves the camera as dimensions change.
     const scale = 2 / Math.hypot(latest.width, stackHeight, latest.height);
     try {
-      if (latestPrint) addPrintLayers(next, latestPrint, latest, scale, materials);
+      if (latestPrint?.phases) {
+        const { phaseA, phaseB, color, display } = latestPrint.phases;
+        for (const [part, shade, opacity] of [[phaseA, "#df8b49", 1], [phaseB, color, display === "both" ? 0.48 : 1]]) {
+          if ((display === "a" && part === phaseB) || (display === "b" && part === phaseA) || !part.indices.length) continue;
+          const geometry = new BufferGeometry();
+          const vertices = new Float32Array(part.vertices.length);
+          for (let i = 0; i < vertices.length; i += 3) {
+            vertices[i] = (part.vertices[i] - latest.width / 2) * scale;
+            vertices[i + 1] = (part.vertices[i + 2] - stackHeight / 2) * scale;
+            vertices[i + 2] = (latest.height / 2 - part.vertices[i + 1]) * scale;
+          }
+          geometry.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+          geometry.setIndex(Array.from(part.indices));
+          geometry.computeVertexNormals();
+          const material = new MeshPhongMaterial({ color: shade, transparent: opacity < 1, opacity, depthWrite: opacity === 1 });
+          const mesh = new Mesh(geometry, material);
+          mesh.userData.ownsMaterial = true;
+          next.add(mesh);
+        }
+      } else if (latestPrint) addPrintLayers(next, latestPrint, latest, scale, materials);
       else latest.grids.forEach((cells, layer) => {
         next.add(new Mesh(layerGeometry(cells, layer, latest, colors, stackHeight, scale), materials.solid[0]));
       });
@@ -414,7 +436,7 @@ export function createPreview(host, palette, onStatus, onCellPicked) {
       }
       if (latest !== builtModel || latestPrint !== builtPrint) replaceModel();
       if (appliedLayer !== selected || appliedIsolation !== isolate) {
-        group.children.forEach((layer, i) => {
+        if (!latestPrint?.phases) group.children.forEach((layer, i) => {
           if (layer === group.userData.shadow) {
             layer.visible = !isolate;
             return;

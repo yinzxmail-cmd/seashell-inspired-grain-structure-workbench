@@ -116,3 +116,14 @@ export function export3MF(model, plan) {
   zip.end();
   return new Blob(chunks, { type: "model/3mf" });
 }
+
+export function exportPhaseSTL({ vertices, indices }) {
+  const buffer = new ArrayBuffer(84 + indices.length / 3 * 50);
+  const view = new DataView(buffer);
+  view.setUint32(80, indices.length / 3, true);
+  const vertex = index => vertices.subarray(index * 3, index * 3 + 3);
+  for (let i = 0; i < indices.length; i += 3) {
+    writeFacet(view, 84 + i / 3 * 50, vertex(indices[i]), vertex(indices[i + 1]), vertex(indices[i + 2]));
+  }
+  return new Blob([buffer], { type: "model/stl" });
+}

@@ -35,7 +35,7 @@ function interval(walls, offset, width, clearance, overlap, join = false) {
   return max - min > 0.01 ? [min, max] : null;
 }
 
-function grainLayout(cell, width, footprint) {
+function grainLayout(cell, width, footprint, centerSpacing) {
   const frame = localFrame(cell.angle);
   function wallInFrame(edge, outer) {
     const wall = boundary(edge);
@@ -46,7 +46,7 @@ function grainLayout(cell, width, footprint) {
   const sides = cutEdges(cell.points).map(edge => wallInFrame(edge, false)).filter(Boolean);
   const walls = [...sides, ...footprint.map(edge => wallInFrame(edge, true)).filter(Boolean)];
   const clearance = width * 0.05;
-  const original = placeStrands(cell.points, cell.angle, width, 1, 0).tracks;
+  const original = placeStrands(cell.points, cell.angle, width, 1, 0, centerSpacing).tracks;
   const rows = original.flatMap(({ start }) => {
     const offset = frame.across(start);
     const fit = interval(sides, offset, width, clearance, false);
@@ -160,7 +160,7 @@ function scanRegion(layouts, pitch, phase, width, clearance, padding) {
   return {runs,length,joined};
 }
 
-function planRegion(layouts, width) {
+function planRegion(layouts, width, centerSpacing) {
   const height=width/2, area=beadArea(width,height);
   const volume=layouts.reduce((sum,layout)=>sum+layout.rows.reduce((total,row)=>total+(row.end-row.start)*area,0),0);
   if(!volume) return null;
@@ -175,8 +175,8 @@ function planRegion(layouts, width) {
   let best;
   // Each candidate uses a common pitch and phase. The fitted bead must stay
   // inside its planning width, and the whole region keeps its original volume.
-  for(const scale of [1.10,1.02,0.94,0.86,1.20,1.30]){
-    const pitch=width*scale, guard=Math.min(width,pitch-width*0.04);
+  for(const pitch of centerSpacing === undefined ? [1.10,1.02,0.94,0.86,1.20,1.30].map(scale => width * scale) : [centerSpacing]){
+    const guardWidth=pitch, guard=Math.min(width,centerSpacing === undefined ? guardWidth-width*0.04 : guardWidth);
     for(const phase of [0.5,0]){
       const scan=scanRegion(ordered,pitch,phase,guard,clearance,padding);
       if(!scan?.length) continue;
@@ -209,7 +209,7 @@ function planRegion(layouts, width) {
   return {tracks,joinedStrokes:best.joined};
 }
 
-export function* planGcodeLayer(cells, width, merge = false) {
+export function* planGcodeLayer(cells, width, merge = false, centerSpacing) {
   const shared = new Map();
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   for (const [index,cell] of cells.entries()) {
@@ -226,7 +226,7 @@ export function* planGcodeLayer(cells, width, merge = false) {
   const pending = new Map(), printable = [];
   function getLayout(index) {
     if (!pending.has(index)) {
-      const layout=grainLayout(cells[index],width,footprint);
+      const layout=grainLayout(cells[index],width,footprint,centerSpacing);
       layout.index=index;
       pending.set(index,layout);
       printable[index]=layout.rows.length>0;
@@ -278,7 +278,7 @@ export function* planGcodeLayer(cells, width, merge = false) {
         component.push(getLayout(neighbor));
       }
     }
-    const region=component.length>1?planRegion(component,width):null;
+    const region=component.length>1?planRegion(component,width,centerSpacing):null;
     if(region){
       for(const member of component) pending.delete(member.index);
       yield {cell:layout.cell,cells:component.map(member=>member.cell),...region,matchingEdges:matchingEdges/2};
@@ -292,10 +292,10 @@ export function* planGcodeLayer(cells, width, merge = false) {
   }
 }
 
-function planLayer(cells,width,merge,limit) {
+function planLayer(cells,width,merge,limit,centerSpacing) {
   const byAngle=new Map(), gaps=[];
   let count=0, matchingEdges=0, joinedStrokes=0;
-  for(const entry of planGcodeLayer(cells,width,merge)){
+  for(const entry of planGcodeLayer(cells,width,merge,centerSpacing)){
     matchingEdges+=entry.matchingEdges;
     joinedStrokes+=entry.joinedStrokes;
     for(const track of entry.tracks) count+=track.colorParts?.length??1;
@@ -311,12 +311,12 @@ function planLayer(cells,width,merge,limit) {
   return {orientations:[...byAngle].sort(([a],[b])=>a-b),gaps,count,matchingEdges,joinedStrokes};
 }
 
-export function planDeposits(model, width) {
+export function planDeposits(model, width, centerSpacing) {
   const height = width / 2;
   const layers = [];
   let count = 0;
   for (const cells of model.grids) {
-    const layer=planLayer(cells,width,model.merge,STROKE_LIMIT-count);
+    const layer=planLayer(cells,width,model.merge,STROKE_LIMIT-count,centerSpacing);
     if(!layer) return null;
     count+=layer.count;
     const {orientations,gaps,matchingEdges,joinedStrokes}=layer;
@@ -328,7 +328,7 @@ export function planDeposits(model, width) {
 
 const format = value => Number(value.toFixed(5)).toString();
 
-export function exportGcode(model, width, settings) {
+export function exportGcode(model, width, settings, centerSpacing) {
   const { hotend, bed, filament, bedX, bedY, bedZ } = settings;
   if (![width, hotend, bed, filament, bedX, bedY, bedZ].every(Number.isFinite) ||
       width < 0.01 || filament < 1 || filament > 4 || hotend < 170 || hotend > 300 ||
@@ -351,7 +351,7 @@ export function exportGcode(model, width, settings) {
   for (let index = model.grids.length - 1; index >= 0; index--) {
     const layer = model.grids.length - index;
     const z = layer * height;
-    const plan=planLayer(model.grids[index],width,model.merge,STROKE_LIMIT-planned);
+    const plan=planLayer(model.grids[index],width,model.merge,STROKE_LIMIT-planned,centerSpacing);
     if(!plan) throw Error("Too many G-code strokes. Reduce the specimen size or increase strand width.");
     if(!plan.count) throw Error(`Layer ${index + 1} has no full-width strokes. Restore grains on that layer or reduce the strand width.`);
     planned+=plan.count;

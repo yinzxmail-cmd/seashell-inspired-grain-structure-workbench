@@ -89,7 +89,7 @@ function bestTracks(polygon, width, gap) {
   return best;
 }
 
-export function placeStrands(points, angle, width, edge, guideDensity = 1) {
+export function placeStrands(points, angle, width, edge, guideDensity = 1, centerSpacing = width * 1.1) {
   const radians = angle * Math.PI / 180;
   const [cos, sin] = angles.get(angle) ?? [Math.cos(radians), -Math.sin(radians)];
   const polygon = points.map(([x, y]) => [x * cos + y * sin, -x * sin + y * cos]);
@@ -98,7 +98,7 @@ export function placeStrands(points, angle, width, edge, guideDensity = 1) {
   const min = Math.min(...offsets), span = Math.max(...offsets) - min;
   const gap = strandGap(width);
   // Each side of a shared grain boundary supplies half of the minimum gap.
-  const tracks = bestTracks(insetGrain(polygon, gap / 2), width, gap);
+  const tracks = bestTracks(insetGrain(polygon, gap / 2), width, centerSpacing - width);
   const rowSpacing = Math.min(edge * 0.38, Math.max(width * 0.58, edge * 0.22));
   const rows = guideDensity ? Math.max(1, Math.ceil(span * guideDensity / rowSpacing)) : 0;
   const dash = Math.min(edge * 0.19, Math.max(edge * 0.12, width * 0.55));
