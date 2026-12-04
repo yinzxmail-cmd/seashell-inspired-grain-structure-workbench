@@ -167,7 +167,7 @@ dialog p{font-size:.86rem;line-height:1.45}
 .swatch::before,.swatch::after{content:"";position:absolute;inset:1px;clip-path:polygon(50% 0,93% 25%,93% 75%,50% 100%,7% 75%,7% 25%);background:#847367}
 .swatch::after{inset:2px;background:var(--swatch)}.swatch[aria-pressed=true]::before{background:#24645e;inset:0}
 .color-picker{display:flex;align-items:center;gap:4px}.color-picker input{width:25px;height:23px;padding:1px;cursor:pointer}
-.merge-control{position:absolute;right:17px;bottom:59px;z-index:4;background:#fffaf2}.merge-control[aria-pressed=true]{background:#f4e2d0;color:#733b21;border-color:#e9cdb3}
+.boundary-controls{position:absolute;right:17px;bottom:59px;z-index:4;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}.merge-control{background:#fffaf2}.merge-control[aria-pressed=true]{background:#f4e2d0;color:#733b21;border-color:#e9cdb3}
 .layer-rows{display:grid;gap:6px}.layer-editor-row{display:grid;grid-template-columns:58px repeat(3,minmax(0,1fr));align-items:center;gap:5px}.face-layer-row{grid-template-columns:1fr 1fr}
 .line-settings{display:grid;gap:8px}.line-settings .mode-row{margin:1px 0}.line-family{padding:9px 0;margin:0;border-top:1px solid var(--line)}
 .line-family legend{color:var(--ink);font-weight:650;font-size:.82rem;padding:0 5px 0 0}.line-family .grid{grid-template-columns:1fr 1fr}
@@ -177,7 +177,7 @@ dialog p{font-size:.86rem;line-height:1.45}
 #angleNumber[aria-invalid=true]{border-color:#a52f39;outline-color:#a52f39;background:#fff1ef;color:#8a252c}
 .sidebar{display:flex;flex-direction:column}.sidebar .contents{flex:none}.sidebar .tab-body{min-height:0}
 @media(max-width:850px){.workspace .sidebar{top:calc(115px + var(--cell-tools-offset, 0px))}.workspace:has(#printTools:not([hidden])) .sidebar{top:calc(185px + var(--cell-tools-offset, 0px));max-height:calc(100% - 292px - var(--cell-tools-offset, 0px))}}
-@media(max-width:480px){.merge-control{bottom:210px;right:10px;padding:6px 8px}.grain-colors{gap:4px}.view-row .layer-total{font-size:.72rem}.layer-total input{width:43px}}
+@media(max-width:480px){.boundary-controls{bottom:210px;right:10px;flex-direction:column;align-items:flex-end}.merge-control{padding:6px 8px}.grain-colors{gap:4px}.view-row .layer-total{font-size:.72rem}.layer-total input{width:43px}}
 @media(min-width:851px){
   .sidebar{width:min(384px,calc(100% - 34px));max-height:calc(100% - 120px)}
   .interactive,.stage #canvas{width:calc(100% - 418px)}
@@ -251,7 +251,10 @@ dialog p{font-size:.86rem;line-height:1.45}
     <button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="fit">Reset</button>
     <span id="viewHelp" class="view-help" hidden><span class="mouse-help">Drag to rotate · Scroll to zoom · Right-drag to pan</span><span class="touch-help">One finger to rotate · Pinch to zoom · Two fingers to pan</span><span> · Select a grain to edit or delete</span></span>
   </div>
-  <button type="button" id="mergeGrains" class="merge-control" aria-pressed="false" title="Join aligned strands across adjacent grains with matching angles">Merge matching grains</button>
+  <div class="boundary-controls">
+    <button type="button" id="connectBoundaries" class="merge-control" aria-pressed="false" title="Overlap rods across shared grain boundaries">Connect grain boundaries</button>
+    <button type="button" id="mergeGrains" class="merge-control" aria-pressed="false" title="Realign and join strands across adjacent grains with matching angles">Merge matching grains</button>
+  </div>
 </div>
 <div class="legend"><span class="angle-key"><i class="sw" style="background:#bc763c"></i>30°</span><span class="angle-key"><i class="sw" style="background:#c68d58"></i>60°</span><span class="angle-key"><i class="sw" style="background:#9c6f2f"></i>90°</span><span class="angle-key"><i class="sw" style="background:#a8513d"></i>150°</span><span id="printKey" hidden><i class="sw" style="background:#df8b49"></i>Deposited material</span><span id="gapLegend" hidden><i class="gap-mark"></i>Unfilled gap</span><span id="stats" class="stats" aria-live="polite"></span><span id="printNote" aria-live="polite" hidden></span><span id="mergeNote" role="status" hidden></span></div>
 </section>
@@ -406,7 +409,7 @@ const cellColors={point:new Map(),line:new Map(),face:new Map()};
 const arrangements={point:"custom"};
 let selectedCellId=null;
 let program="point",lineMode="direct",selectedLines=[0,0],guideAxis=null,lineEditorKey="";
-let stackMode="direct",preset="αβγ",mergeGrains=false,pendingAngle=null,angleUpdatePending=false;
+let stackMode="direct",preset="αβγ",mergeGrains=false,connectBoundaries=false,pendingAngle=null,angleUpdatePending=false;
 const customEditing=()=>arrangements[program]==="custom";
 const cellEditKey=cell=>program==="face"?cell.templateId:cell.id;
 
@@ -554,7 +557,7 @@ function build(){
     }
     return grid;
   });
-  return {program,width,height,edge,layers,layouts,grids,lineGeometry,merge:mergeGrains};
+  return {program,width,height,edge,layers,layouts,grids,lineGeometry,merge:mergeGrains,connectBoundaries};
 }
 
 const coords=points=>points.map(p=>p.map(round).join(",")).join(" ");
@@ -763,7 +766,7 @@ function renderThree(layer,cell){
           :"No adjacent grains with matching angles and printable strands.";
       $("mergeNote").hidden=false;
     }else{
-      $("printNote").textContent=tracks.length+" strokes · "+round(plan.height)+" mm layer · Printed toolpaths";
+      $("printNote").textContent=tracks.length+" strokes · "+round(plan.height)+" mm layer · "+(model.connectBoundaries?"Boundary overlap enabled":"Open grain boundaries");
       $("printNote").hidden=false;
     }
     preview.update(model,layer,phasePreview??plan,style==="layer"&&!phasePreview,cell);
@@ -1010,7 +1013,13 @@ $("grainColor").onchange=event=>colorSelected(event.target.value);
 $("mergeGrains").onclick=()=>{
   mergeGrains=!mergeGrains;
   $("mergeGrains").setAttribute("aria-pressed",mergeGrains);
-  if(mergeGrains&&$("renderStyle").value==="solid") $("renderStyle").value="layer";
+  if($("renderStyle").value==="solid") $("renderStyle").value="layer";
+  update();
+};
+$("connectBoundaries").onclick=()=>{
+  connectBoundaries=!connectBoundaries;
+  $("connectBoundaries").setAttribute("aria-pressed",connectBoundaries);
+  if($("renderStyle").value==="solid") $("renderStyle").value="layer";
   update();
 };
 $("unit").addEventListener("click",event=>{
@@ -1051,7 +1060,7 @@ function captureDesign(){
     phase:{ enabled:$("enablePhase").checked, first:$("phaseFirst").value, last:$("phaseLast").value, color:$("phaseColor").value },
     total:$("totalLayers").value,stackMode,preset,stackCount:$("stackCount").value,
     stacks:{...stacks,...(!preset?{[stackMode]:$("stackOrder").value}:{})},
-    arrangement:arrangements[program],deleted:[...deletedGrains[program]],colors:[...cellColors[program]],merge:mergeGrains,
+    arrangement:arrangements[program],deleted:[...deletedGrains[program]],colors:[...cellColors[program]],merge:mergeGrains,connectBoundaries,
     ...(program==="point"?{units:pointUnits.map(unit=>[...unit]),angles:[...angleOverrides]}:{}),
     ...(program==="face"?{faceAngles:[...faceAngles]}:{}),
     ...(program==="line"?{lineMode,lineCount:$("lineCount").value,
@@ -1063,6 +1072,8 @@ function restoreDesign(design,shared){
     for(const id of sharedFields) $(id).value=design.dimensions[id];
     restoreMaterials(design);
     mergeGrains=design.merge??false;
+    connectBoundaries=design.connectBoundaries??false;
+    $("connectBoundaries").setAttribute("aria-pressed",connectBoundaries);
     $("mergeGrains").setAttribute("aria-pressed",mergeGrains);
   }
   $("totalLayers").value=design.total;
@@ -1117,6 +1128,7 @@ function checkProject(file){
       !mode(design.stackMode)||!["","ααα","αβγ"].includes(design.preset)||
       !Array.isArray(design.deleted)||!design.deleted.every(key=>typeof key==="string")||
       (design.merge!==undefined&&typeof design.merge!=="boolean")||
+      (design.connectBoundaries!==undefined&&typeof design.connectBoundaries!=="boolean")||
       (design.colors!==undefined&&!pairs(design.colors,value=>typeof value==="string"&&/^#[0-9a-f]{6}$/i.test(value)))) return false;
     if(name==="line") return mode(design.lineMode)&&strings(design,["lineCount"])&&(design.lineDesigns===undefined||
       Array.isArray(design.lineDesigns)&&design.lineDesigns.every(entry=>Array.isArray(entry)&&Number.isInteger(entry[0])&&entry[0]>=0&&entry[0]<24&&validLine(entry[1])));
@@ -1138,6 +1150,8 @@ function openProject(file){
   for(const id of sharedFields) $(id).value=file.design.dimensions[id];
   restoreMaterials(file.design);
   mergeGrains=file.design.merge??false;
+  connectBoundaries=file.design.connectBoundaries??false;
+  $("connectBoundaries").setAttribute("aria-pressed",connectBoundaries);
   $("mergeGrains").setAttribute("aria-pressed",mergeGrains);
   activateProgram(file.program,{...defaultProgramSettings,design:file.design,panel:"tab-geometry"});
   const example=exampleProjects.get(file);

@@ -96,3 +96,8 @@ as parts of a single object to retain their shared origin in the slicer.
 The connected-component count helps identify disconnected material. Separate
 components can occur in either phase, depending on the layout and layer range.
 The existing G-code export still describes the printed rods.
+
+With both switches off, adjacent grains retain open seams. **Connect grain boundaries**
+enables overlap at shared edges. **Merge matching grains** independently aligns
+and joins compatible same-angle roads into uninterrupted extrusion moves. The
+print preview and exports use both switch settings.

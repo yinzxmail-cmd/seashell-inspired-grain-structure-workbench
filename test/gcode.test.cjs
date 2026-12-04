@@ -168,3 +168,15 @@ test("joined roads stay separated across a missing grain even within one connect
   assert.ok(bottom.some(track=>track.end[0]>5));
   assert.ok(bottom.every(track=>track.end[0]<=2+1e-8||track.start[0]>=4-1e-8));
 });
+
+test("open boundaries preserve full-width roads and separate adjacent grains", async () => {
+  const { planGcodeLayer } = await import("../src/gcode.mjs");
+  const [left, right] = planGcodeLayer([a,b], 0.6, false, undefined, false);
+  assert.ok(left.tracks.length && right.tracks.length);
+  assert.ok(left.tracks.every(track => track.width === 0.6 &&
+    [...track.startFace, ...track.endFace].every(([x]) => x <= 1.97 + 1e-8)));
+  assert.ok(right.tracks.every(track => track.width === 0.6 &&
+    [...track.startFace, ...track.endFace].every(([x]) => x >= 2.03 - 1e-8)));
+  const connected = [...planGcodeLayer([a,b], 0.6, true)];
+  assert.ok(connected[0].tracks.some(first => connected[1].tracks.some(second => beadOverlap(first,second))));
+});

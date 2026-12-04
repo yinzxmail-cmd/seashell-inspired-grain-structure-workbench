@@ -209,7 +209,7 @@ function planRegion(layouts, width, centerSpacing) {
   return {tracks,joinedStrokes:best.joined};
 }
 
-export function* planGcodeLayer(cells, width, merge = false, centerSpacing) {
+export function* planGcodeLayer(cells, width, merge = false, centerSpacing, connectBoundaries = true) {
   const shared = new Map();
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   for (const [index,cell] of cells.entries()) {
@@ -252,8 +252,12 @@ export function* planGcodeLayer(cells, width, merge = false, centerSpacing) {
   }
   function individual(layout) {
     const {cell,rows,sides}=layout;
-    prepare(layout,false);
-    const tracks=rows.map((row,i)=>orientedTrack(layout,row,roadOffset(sides,row,i,rows.length,width),width));
+    if(connectBoundaries) prepare(layout,false);
+    const height=width/2;
+    const tracks=rows.map((row,i)=>connectBoundaries
+      ?orientedTrack(layout,row,roadOffset(sides,row,i,rows.length,width),width)
+      :road(layout.frame,row.start,row.end,row.offset,width,cell.angle,cell.color,
+        (row.end-row.start)*beadArea(width,height)));
     return {cell,cells:[cell],tracks,matchingEdges:0,joinedStrokes:0};
   }
   const visited=new Set();
@@ -292,10 +296,10 @@ export function* planGcodeLayer(cells, width, merge = false, centerSpacing) {
   }
 }
 
-function planLayer(cells,width,merge,limit,centerSpacing) {
+function planLayer(cells,width,merge,limit,centerSpacing,connectBoundaries) {
   const byAngle=new Map(), gaps=[];
   let count=0, matchingEdges=0, joinedStrokes=0;
-  for(const entry of planGcodeLayer(cells,width,merge,centerSpacing)){
+  for(const entry of planGcodeLayer(cells,width,merge,centerSpacing,connectBoundaries)){
     matchingEdges+=entry.matchingEdges;
     joinedStrokes+=entry.joinedStrokes;
     for(const track of entry.tracks) count+=track.colorParts?.length??1;
@@ -316,7 +320,7 @@ export function planDeposits(model, width, centerSpacing) {
   const layers = [];
   let count = 0;
   for (const cells of model.grids) {
-    const layer=planLayer(cells,width,model.merge,STROKE_LIMIT-count,centerSpacing);
+    const layer=planLayer(cells,width,model.merge,STROKE_LIMIT-count,centerSpacing,model.connectBoundaries);
     if(!layer) return null;
     count+=layer.count;
     const {orientations,gaps,matchingEdges,joinedStrokes}=layer;
@@ -351,7 +355,7 @@ export function exportGcode(model, width, settings, centerSpacing) {
   for (let index = model.grids.length - 1; index >= 0; index--) {
     const layer = model.grids.length - index;
     const z = layer * height;
-    const plan=planLayer(model.grids[index],width,model.merge,STROKE_LIMIT-planned,centerSpacing);
+    const plan=planLayer(model.grids[index],width,model.merge,STROKE_LIMIT-planned,centerSpacing,model.connectBoundaries);
     if(!plan) throw Error("Too many G-code strokes. Reduce the specimen size or increase strand width.");
     if(!plan.count) throw Error(`Layer ${index + 1} has no full-width strokes. Restore grains on that layer or reduce the strand width.`);
     planned+=plan.count;

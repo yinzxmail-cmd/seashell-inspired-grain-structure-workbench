@@ -507,9 +507,18 @@ test("merge reports no matching edges, then joins roads when an adjacent pair is
   await page.goto(url);
   await ready(page);
   const merge=page.getByRole("button",{name:"Merge matching grains",exact:true});
+  const boundary=page.getByRole("button",{name:"Connect grain boundaries",exact:true});
+  const separate=await downloadGcode(page);
+  await boundary.click();
+  assert.equal(await boundary.getAttribute("aria-pressed"),"true");
+  assert.equal(await merge.getAttribute("aria-pressed"),"false");
+  assert.notDeepEqual(exportedToolpaths(await downloadGcode(page)),exportedToolpaths(separate));
+  await boundary.click();
+  assert.equal(await downloadGcode(page),separate);
   await page.locator("#renderStyle").selectOption("solid");
   await merge.click();
   assert.equal(await page.locator("#renderStyle").inputValue(),"layer");
+  assert.equal(await boundary.getAttribute("aria-pressed"),"false");
   const note=page.locator("#mergeNote");
   assert.match(await note.textContent({timeout:4000}),/No adjacent grains with matching angles/);
   await page.getByRole("button",{name:"Unit position b",exact:true}).click();
@@ -636,14 +645,14 @@ test("the local workbench downloads separately extruded strokes at touching laye
     }
   }
   const roads = gcodeGrains(code);
-  let joins = 0;
+  let seams = 0;
   for (const edges of sharedEdges.values()) {
     if (edges.length !== 2 || !edges.every(id => roads.has(id))) continue;
     const [first, second] = edges.map(id => roads.get(id));
-    assert.ok(first.some(a => second.some(b => footprintsOverlap(a,b))), `overlap at ${edges.join(" / ")}`);
-    joins++;
+    assert.ok(!first.some(a => second.some(b => footprintsOverlap(a,b))), `unexpected overlap at ${edges.join(" / ")}`);
+    seams++;
   }
-  assert.equal(joins,717);
+  assert.equal(seams,717);
 
   await page.locator("#strandWidth").fill("0.8");
   await page.locator("#exportMenu summary").click();
@@ -971,7 +980,7 @@ test("the print preview changes with strand diameter and shows uncovered areas w
   const input = page.getByRole("spinbutton", { name: "Strand diameter / mm" });
   assert.equal(await input.inputValue({ timeout: 5000 }), "0.6");
   await page.locator("#printNote").filter({ hasText: /[1-9]\d* strokes/ }).waitFor({ timeout: 5000 });
-  assert.match(await page.locator("#printNote").textContent(), /Printed toolpaths/);
+  assert.match(await page.locator("#printNote").textContent(), /Open grain boundaries/);
   assert.match(await page.locator("#printNote").textContent(), /0\.3 mm layer/);
   await nextDraw(page, () => input.fill("0.8"));
   assert.match(await page.locator("#printNote").textContent(), /0\.4 mm layer/);
