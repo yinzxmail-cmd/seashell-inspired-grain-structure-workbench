@@ -267,13 +267,13 @@ dialog p{font-size:.86rem;line-height:1.45}
 </section>
 <section class="section">
   <h2>Structure examples</h2>
-  <label>Bioinspired example<select id="structureExample"></select></label>
+  <label>Bioinspired example<select id="structureExample"><option value="">No preset</option></select></label>
   <p id="examplePurpose" class="sub"></p>
   <button type="button" id="loadExample">Load example</button>
 </section>
 <section class="section">
   <h2>Two-material geometry</h2>
-  <label class="phase-toggle"><input type="checkbox" id="enablePhase"> Fill voids with material B</label>
+  <label class="phase-toggle"><input type="checkbox" id="enablePhase"> Generate material B roads</label>
   <fieldset id="phaseControls" hidden>
     <div class="grid">
       <label>First layer<input type="number" id="phaseFirst" form="phase-editor" min="1" step="1" value="1"></label>
@@ -959,7 +959,17 @@ function togglePanel(collapsed){
   $("togglePanel").setAttribute("aria-expanded",!collapsed);
   $("togglePanel").textContent=collapsed?"Show":"Hide";
 }
-$("togglePanel").onclick=()=>togglePanel($("controls").dataset.collapsed!=="true");
+function toggleParameterPanel(){
+  togglePanel($("controls").dataset.collapsed!=="true");
+}
+$("togglePanel").onclick=toggleParameterPanel;
+$("togglePanel").addEventListener("touchend",event=>{
+  if(event.touches.length||event.changedTouches.length!==1) return;
+  const touch=event.changedTouches[0];
+  if(!event.currentTarget.contains(document.elementFromPoint(touch.clientX,touch.clientY))) return;
+  event.preventDefault();
+  toggleParameterPanel();
+},{passive:false});
 togglePanel(matchMedia("(max-width: 850px)").matches);
 $("unitPicker").onchange=()=>{
   selectedCellId=null;
@@ -1118,6 +1128,8 @@ function checkProject(file){
     names.some(name=>file.modes?.[name]!==undefined&&!validDesign(name,file.modes[name]))) throw Error("Choose a valid Grain Workbench project.");
   return file;
 }
+const exampleProjects=new WeakMap();
+let priorCustomProject;
 function openProject(file){
   programSettings.clear();
   for(const name of ["point","line","face"]){
@@ -1128,6 +1140,11 @@ function openProject(file){
   mergeGrains=file.design.merge??false;
   $("mergeGrains").setAttribute("aria-pressed",mergeGrains);
   activateProgram(file.program,{...defaultProgramSettings,design:file.design,panel:"tab-geometry"});
+  const example=exampleProjects.get(file);
+  priorCustomProject=example?.prior;
+  $("structureExample").value=example?.choice??"";
+  $("structureExample").onchange?.();
+
 }
 function requestProgramSwitch(next){
   if(next===program) return;
@@ -1446,11 +1463,11 @@ function restoreMaterials(design){
 }
 
 function showVolume(result){
-  const {a,b,envelope,components,error}=result;
+  const {a,b,envelope,components,error,roads,roadWidth}=result;
   $("fillRate").textContent=error?"Fill unavailable: "+error:
     "Overall fill "+(100*a/envelope).toFixed(1)+"% · "+a.toFixed(2)+" mm³";
   $("phaseStatus").textContent=error??(b===undefined?"Select a valid layer range.":
-    "B "+(100*b/envelope).toFixed(1)+"% · Remaining void "+(100*Math.max(0,envelope-a-b)/envelope).toFixed(1)+
+    (roads?roads+" B roads at "+round(roadWidth)+" mm width and pitch":"No full-width B roads fit")+" · B "+(100*b/envelope).toFixed(1)+"% · Remaining void "+(100*Math.max(0,envelope-a-b)/envelope).toFixed(1)+
     "% · Connected components A / B: "+components.join(" / "));
   for(const material of ["A","B"]) $("exportPhase"+material).disabled=!result["phase"+material]?.indices.length;
 }
@@ -1521,11 +1538,25 @@ function setupMaterials(){
   const examples=Grain3D.structureExamples;
   const menu=$("structureExample");
   examples.forEach(({name},i)=>menu.add(new Option(name,i)));
-  menu.onchange=()=>$("examplePurpose").textContent=examples[+menu.value].purpose;
+  menu.onchange=()=>{
+    const custom=menu.value==="";
+    $("examplePurpose").textContent=custom
+      ?(priorCustomProject?"Restore your design from before loading the example.":"Use the current design without applying an example.")
+      :examples[+menu.value].purpose;
+    $("loadExample").textContent=custom&&priorCustomProject?"Restore custom design":"Load example";
+    $("loadExample").disabled=custom&&!priorCustomProject;
+  };
   menu.onchange();
   $("loadExample").onclick=()=>{
+    if(menu.value===""){
+      if(priorCustomProject) openExampleProject(priorCustomProject);
+      return;
+    }
     const {angles,layouts}=examples[+menu.value];
     const prior=captureDesign();
+    const modes=Object.fromEntries([...programSettings].filter(([name])=>name!==program)
+      .map(([name,state])=>[name,state.design]));
+    const base=priorCustomProject??structuredClone({version:1,program,design:prior,modes});
     const units=Array.from({length:24},(_,i)=>{
       const angle=angles[i%angles.length];
       return Array.isArray(angle)?angle:[angle,angle,angle];
@@ -1535,11 +1566,15 @@ function setupMaterials(){
       arrangement:"cycle",deleted:[],colors:[],units,angles:[],
       phase:{...prior.phase,first:"1",last:""}};
     const project={version:1,program:"point",design};
+    exampleProjects.set(project,{choice:menu.value,prior:base});
+    openExampleProject(project);
+  };
+  function openExampleProject(project){
     if(isDirty()){
       pendingProject=project;
       showDiscardDialog(true);
     }else openProject(project);
-  };
+  }
   $("rodSpacing").addEventListener("input",()=>{
     if(printFrame===null) printFrame=requestAnimationFrame(()=>{printFrame=null;render()});
   });

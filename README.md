@@ -80,11 +80,17 @@ the rectangular sample volume, so overlapping strands count once. Volume analysi
 runs in the background for layouts with up to 12,000 print roads.
 
 **Structure examples** loads one of eight editable rod layouts. Each example includes
-a short description of its design intent. The examples are geometric abstractions.
+a short description of its design intent. Select **No preset** to restore the
+design from before loading an example. The examples are geometric abstractions.
 
-Enable **Fill voids with material B** to subtract the rod solid from the sample
-envelope over a selected range of layers. Leave the last layer blank to fill
-through the entire stack. Choose a preview color, inspect either phase or both,
+Enable **Generate material B roads** to generate full-width straight print roads
+in the remaining space over a selected range of layers. The roads use the same
+nominal line width as A, with B center-to-center pitch set to that line width.
+The planner tests a set
+of offsets in both in-plane axes and keeps the best fit per layer. It skips
+segments shorter than one line width and leaves clearance around material A.
+Leave the last layer blank to scan the whole stack. Remaining void can be nonzero.
+Choose a preview color, inspect either phase or both,
 and export separate, aligned millimeter STL meshes. Load the two files together
 as parts of a single object to retain their shared origin in the slicer.
 The connected-component count helps identify disconnected material. Separate

@@ -1024,8 +1024,12 @@ test("rod pitch, bioinspired presets and complementary material STL share the li
   await page.waitForFunction(() => /Remaining void (?!0\.0%)[\d.]+%/.test(document.querySelector("#phaseStatus").textContent));
   assert.match(await status.textContent(), /Connected components A \/ B/);
   await page.locator("#phaseLast").fill("");
-  await page.waitForFunction(() => document.querySelector("#phaseStatus").textContent.includes("Remaining void 0.0%"));
-  assert.ok(Math.abs(percent(await fill.textContent()) + percent(await status.textContent()) - 100) < 0.11);
+  await page.waitForFunction(() => !document.querySelector("#exportPhaseB").disabled);
+  const phaseText = await status.textContent();
+  assert.match(phaseText, /[1-9]\d* B roads at 0\.6 mm width and pitch/);
+  const remaining = Number(phaseText.match(/Remaining void ([\d.]+)%/)[1]);
+  assert.ok(remaining > 0);
+  assert.ok(Math.abs(percent(await fill.textContent()) + percent(phaseText) + remaining - 100) < 0.16);
   for (const phase of ["A", "B"]) {
     const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#exportPhase" + phase).click()]);
     assert.equal(file.suggestedFilename(), "material-" + phase.toLowerCase() + ".stl");
@@ -1033,9 +1037,16 @@ test("rod pitch, bioinspired presets and complementary material STL share the li
     assert.ok(bytes.readUInt32LE(80) > 0);
     assert.equal(bytes.length, 84 + 50 * bytes.readUInt32LE(80));
   }
-  assert.equal(await page.locator("#structureExample option").count(), 8);
+  assert.equal(await page.locator("#structureExample option").count(), 9);
+  assert.equal(await page.locator("#structureExample").inputValue(), "");
+  assert.equal(await page.locator("#loadExample").isDisabled(), true);
+  await page.locator("#structureExample").selectOption("0");
   await page.locator("#loadExample").click();
   await page.locator("#discardSwitch").click();
   assert.equal(await page.locator("#totalLayers").inputValue(), "8");
   assert.match(await page.locator("#examplePurpose").textContent(), /cracks/);
+  await page.locator("#structureExample").selectOption("");
+  await page.getByRole("button", { name: "Restore custom design" }).click();
+  assert.equal(await page.locator("#totalLayers").inputValue(), "3");
+  assert.equal(await pitch.inputValue(), "1.2");
 });

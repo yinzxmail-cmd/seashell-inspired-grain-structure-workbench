@@ -2,6 +2,8 @@ import initialize from "manifold-3d/manifold.js";
 import wasmBinary from "manifold-3d/manifold.wasm";
 import { strandMesh } from "./strand-volume.mjs";
 
+import { planPhaseB } from "./phase-roads.mjs";
+
 const runtime = initialize({ wasmBinary, locateFile: name => name }).then(module => {
   module.setup();
   return module;
@@ -43,7 +45,7 @@ self.onmessage = async ({ data }) => {
         throw Error("Could not calculate the volume of the printed roads.");
       }
       solid = material;
-      specimen = { width, height, thickness: plan.height, layers: plan.layers.length };
+      specimen = { width, height, thickness: plan.height, layers: plan.layers.length, plan };
     }
     if (!solid) throw Error("Generate a valid print layout first.");
     const { width, height, thickness, layers } = specimen;
@@ -51,10 +53,16 @@ self.onmessage = async ({ data }) => {
     const a = Math.max(0, solid.volume());
     const result = { id, envelope, a };
     if (range) {
-      const [first, last] = range;
-      const block = own(Manifold.cube([width, height, (last - first + 1) * thickness]));
-      const region = own(block.translate([0, 0, (layers - last) * thickness]));
-      const b = own(region.subtract(solid));
+      const deposits = planPhaseB(specimen, range);
+      const roads = [];
+      for (const options of strandMesh({ height }, deposits)) roads.push(own(new Manifold(new Mesh(options))));
+      const b = own(Manifold.union(roads));
+      const interference = own(Manifold.intersection(solid, b));
+      if (interference.status() !== "NoError" || Math.abs(interference.volume()) > 1e-6) {
+        throw Error("Material B could not be generated without intersecting material A.");
+      }
+      result.roads = deposits.count;
+      result.roadWidth = deposits.width;
       result.b = Math.max(0, b.volume());
       result.components = [topology(solid), topology(b)];
       result.phaseA = mesh(solid);
