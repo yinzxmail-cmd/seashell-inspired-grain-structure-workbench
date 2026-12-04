@@ -181,14 +181,14 @@ test("open boundaries preserve full-width roads and separate adjacent grains", a
   assert.ok(connected[0].tracks.some(first => connected[1].tracks.some(second => beadOverlap(first,second))));
 });
 
-test("line programming joins only the adjacent grains assigned to the same line", async () => {
+test("line programming always joins within a line and applies the switches across lines", async () => {
   const { planGcodeLayer } = await import("../src/gcode.mjs");
   const make = (cell, lineKey) => ({ ...cell, lineKey, angle: 0 });
   const first = [make(a, "0:1"), make(b, "0:1")];
   const next = first.map(cell => ({
     ...cell, lineKey: "0:2", points: cell.points.map(([x, y]) => [x, y + 3]),
   }));
-  const plan = [...planGcodeLayer([...first, ...next], 0.6, true, undefined, true)];
+  const plan = [...planGcodeLayer([...first, ...next], 0.6, false, undefined, false)];
   assert.equal(plan.length, 2);
   for (const [index, entry] of plan.entries()) {
     assert.equal(entry.cells.length, 2);
@@ -201,4 +201,12 @@ test("line programming joins only the adjacent grains assigned to the same line"
   const split = [...planGcodeLayer([first[0], make(b, "1:1")], 0.6, false, undefined, false)];
   assert.equal(split.length, 2);
   assert.equal(split.reduce((sum, entry) => sum + entry.joinedStrokes, 0), 0);
+  const keptOpen = [...planGcodeLayer([first[0], make(b, "1:1")], 0.6, true, undefined, false)];
+  assert.equal(keptOpen.length, 2);
+  const across = [...planGcodeLayer([first[0], make(b, "1:1")], 0.6, true, undefined, true)];
+  assert.equal(across.length, 1);
+  assert.ok(across[0].joinedStrokes > 0);
+  const different = {...make(b, "1:1"), angle: 90};
+  const overlapped = [...planGcodeLayer([first[0], different], 0.6, false, undefined, true)];
+  assert.ok(overlapped[0].tracks.some(left => overlapped[1].tracks.some(right => beadOverlap(left,right))));
 });

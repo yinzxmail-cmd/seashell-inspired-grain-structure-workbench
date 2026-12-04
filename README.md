@@ -103,7 +103,7 @@ and joins compatible same-angle roads into uninterrupted extrusion moves. The
 print preview and exports use both switch settings.
 
 In **Line Programming**, adjacent grains assigned to the same line automatically
-share the road layout where their edges meet. Different lines keep open seams,
-even when they use the same orientation. In double-strand mode, the selected
-weave family determines each grain's line. The two manual boundary switches
-apply in Point and Face Programming.
+share the road layout across internal edges. **Connect grain boundaries** controls
+overlap between lines. **Merge matching grains** optimizes aligned roads within
+a line and can merge matching roads across lines when boundary overlap is enabled.
+In double-strand mode, the weave family determines each grain's line.

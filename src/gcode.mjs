@@ -160,7 +160,7 @@ function scanRegion(layouts, pitch, phase, width, clearance, padding) {
   return {runs,length,joined};
 }
 
-function planRegion(layouts, width, centerSpacing) {
+function planRegion(layouts, width, centerSpacing, merge) {
   const height=width/2, area=beadArea(width,height);
   const volume=layouts.reduce((sum,layout)=>sum+layout.rows.reduce((total,row)=>total+(row.end-row.start)*area,0),0);
   if(!volume) return null;
@@ -172,7 +172,7 @@ function planRegion(layouts, width, centerSpacing) {
   }
   const ordered=[...layouts].sort((a,b)=>a.low-b.low);
   const clearance=width*0.05, padding=width*0.42;
-  let best;
+  let best, joinedFallback;
   // Each candidate uses a common pitch and phase. The fitted bead must stay
   // inside its planning width, and the whole region keeps its original volume.
   for(const pitch of centerSpacing === undefined ? [1.10,1.02,0.94,0.86,1.20,1.30].map(scale => width * scale) : [centerSpacing]){
@@ -180,6 +180,9 @@ function planRegion(layouts, width, centerSpacing) {
     for(const phase of [0.5,0]){
       const scan=scanRegion(ordered,pitch,phase,guard,clearance,padding);
       if(!scan?.length) continue;
+      if(cell.lineKey!==undefined&&scan.joined&&(!joinedFallback||scan.joined>joinedFallback.joined)){
+        joinedFallback={...scan,actual:guard,volume:scan.length*beadArea(guard,height)};
+      }
       const actual=volume/(scan.length*height)+height*(1-Math.PI/4);
       if(actual>guard+EPS||actual<height-EPS) continue;
       const unusedWidth=width-actual;
@@ -190,11 +193,15 @@ function planRegion(layouts, width, centerSpacing) {
     }
     if(best?.joined&&best.unusedWidth<width*0.025) break;
   }
+  // Line programming uses the shared layout even with both switches off.
+  // The optional merge pass preserves nominal material when a joined fit permits it.
+  if(joinedFallback&&(!merge||!best?.joined)) best=joinedFallback;
   if(!best) return null;
+  const material=best.volume??volume;
   const angle=orientation(cell.angle);
   const tracks=best.runs.map(({min,max,offset,pieces})=>{
     const first=pieces[0].color;
-    const track=road(frame,min,max,offset,best.actual,angle,first,volume*(max-min)/best.length);
+    const track=road(frame,min,max,offset,best.actual,angle,first,material*(max-min)/best.length);
     if(pieces.some(piece=>piece.color!==first)){
       let covered=min;
       track.colorParts=[];
@@ -240,12 +247,12 @@ export function* planGcodeLayer(cells, width, merge = false, centerSpacing, conn
       if(neighbors?.size!==2) continue;
       const other=[...neighbors].find(i=>i!==layout.index);
       const {lineKey}=layout.cell;
-      if(lineKey!==cells[other].lineKey) continue;
+      const sameLine=lineKey!==undefined&&lineKey===cells[other].lineKey;
       const matching=orientation(layout.cell.angle)===orientation(cells[other].angle);
-      if(join&&matching){
+      if(join&&matching&&(sameLine||(merge&&(lineKey===undefined||connectBoundaries)))){
         wall.neighbor=other;
         matchingEdges++;
-      }else{
+      }else if(sameLine||connectBoundaries){
         if(printable[other]===undefined) getLayout(other);
         if(printable[other]) wall.overlap=width*0.42;
       }
@@ -285,7 +292,7 @@ export function* planGcodeLayer(cells, width, merge = false, centerSpacing, conn
         component.push(getLayout(neighbor));
       }
     }
-    const region=component.length>1?planRegion(component,width,centerSpacing):null;
+    const region=component.length>1?planRegion(component,width,centerSpacing,merge):null;
     if(region){
       for(const member of component) pending.delete(member.index);
       yield {cell:layout.cell,cells:component.map(member=>member.cell),...region,matchingEdges:matchingEdges/2};

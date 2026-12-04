@@ -656,7 +656,6 @@ function chooseUnitPosition(slot){
 function render(){
   if(model?.program!==program) return;
   const current=+$("layer").value||0;
-  for(const id of ["connectBoundaries","mergeGrains"]) $(id).disabled=program==="line";
   const {grids,layers,layouts}=model;
   const cell=getSelectedCell(current);
   selectedCellId=cell?.id??null;
@@ -761,7 +760,9 @@ function renderThree(layer,cell){
     const {tracks,gaps,matchingEdges,joinedStrokes}=plan.layers[layer];
     $("gapLegend").hidden=!gaps.length;
     if(model.program==="line"){
-      $("mergeNote").textContent="Open seams between lines · "+joinedStrokes+" continuous within-line strokes";
+      const boundaryState=model.connectBoundaries?"Overlap between lines":"Open seams between lines";
+      const mergeState=model.merge?" · Merge enabled":"";
+      $("mergeNote").textContent=boundaryState+mergeState+" · "+joinedStrokes+" continuous strokes";
       $("mergeNote").hidden=false;
     }else if(model.merge){
       $("mergeNote").textContent=joinedStrokes
